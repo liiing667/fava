@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from fava.beans.abc import Price
 from fava.beans.funcs import hash_entry
 from fava.core import EntryNotFoundForHashError
 from fava.core import FilteredLedger
@@ -46,6 +49,52 @@ def test_filtered_ledger(
     year_2012 = FilteredLedger(small_example_ledger, time="2012")
     assert not year_2012.account_is_closed(closed_acc)
     assert not year_2012.account_is_closed(unclosed_acc)
+
+
+def test_filtered_query_prices_use_filter_end(
+    small_example_ledger: FavaLedger,
+) -> None:
+    """Query entries only contain prices visible at the filter's end date."""
+    historical = FilteredLedger(small_example_ledger, time="2012-11-30")
+    historical_prices = [
+        entry
+        for entry in historical.entries_with_all_prices
+        if isinstance(entry, Price)
+    ]
+
+    assert [entry.date for entry in historical_prices] == [date(2012, 11, 30)]
+    assert historical_prices[0].currency == "USD"
+    assert historical_prices[0].amount.currency == "EUR"
+    assert historical_prices[0].amount.number == Decimal("4")
+
+    # Recomputing the filtered ledger cache yields the same as-of price set.
+    small_example_ledger.get_filtered.cache_clear()
+    recomputed = FilteredLedger(small_example_ledger, time="2012-11-30")
+    recomputed_prices = [
+        entry
+        for entry in recomputed.entries_with_all_prices
+        if isinstance(entry, Price)
+    ]
+    assert recomputed_prices == historical_prices
+
+    next_day = FilteredLedger(small_example_ledger, time="2012-12-01")
+    next_day_prices = [
+        entry
+        for entry in next_day.entries_with_all_prices
+        if isinstance(entry, Price)
+    ]
+    assert any(
+        entry.date == date(2012, 12, 1)
+        and entry.currency == "USD"
+        and entry.amount.currency == "EUR"
+        and entry.amount.number == Decimal("2")
+        for entry in next_day_prices
+    )
+    assert any(
+        entry.date == date(2012, 11, 30)
+        and entry.amount.number == Decimal("4")
+        for entry in next_day_prices
+    )
 
 
 def test_ledger_get_entry(

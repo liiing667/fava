@@ -58,6 +58,26 @@ def _keep_last_per_day(
     yield last
 
 
+def select_visible_price_entries(
+    price_entries: Iterable[Price],
+    as_of: dt.date,
+) -> list[Price]:
+    """Select price directives visible on or before ``as_of``.
+
+    For each currency pair and day, the last directive in input order is
+    kept. This matches the last-per-day selection used by
+    :meth:`FavaPriceMap.get_price_point`, so BQL queries and Fava's own
+    conversions resolve the same price for a historical date.
+    """
+    selected: dict[tuple[str, str, dt.date], Price] = {}
+    for price in price_entries:
+        if price.date <= as_of:
+            selected[
+                (price.currency, price.amount.currency, price.date)
+            ] = price
+    return list(selected.values())
+
+
 class FavaPriceMap:
     """A Fava alternative to Beancount's PriceMap.
 

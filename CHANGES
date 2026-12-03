@@ -7,6 +7,12 @@ Unreleased
 A Danish translation was added. Aligning amounts in the editor now uses the
 parse tree, which handles arithmetic expressions correctly.
 
+Historical holdings and query reports now value positions using only prices
+visible at the inclusive end of the selected time filter. Query results and
+their CSV/Excel exports share this as-of price selection, so later prices can
+no longer rewrite past market values; same-day prices use the same
+last-per-day rule as Fava's other conversions.
+
 v1.31 (2026-11-10)
 ------------------
 

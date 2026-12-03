@@ -17,6 +17,7 @@ from fava.beans.funcs import get_position
 from fava.beans.funcs import hash_entry
 from fava.beans.helpers import replace
 from fava.beans.prices import FavaPriceMap
+from fava.beans.prices import select_visible_price_entries
 
 if TYPE_CHECKING:  # pragma: no cover
     from collections.abc import Sequence
@@ -194,3 +195,38 @@ def test_fava_price_map(load_doc_entries: Sequence[Directive]) -> None:
     assert prices.get_price(usd_chf, dt.date(2022, 12, 20)) == Decimal(
         "0.9288",
     )
+
+    visible_on_dec_18 = select_visible_price_entries(
+        price_entries,
+        dt.date(2022, 12, 18),
+    )
+    assert [
+        (
+            entry.date,
+            entry.currency,
+            entry.amount.currency,
+            entry.amount.number,
+        )
+        for entry in visible_on_dec_18
+    ] == [
+        (dt.date(2020, 12, 18), "USD", "ZEROUSD", Decimal("0")),
+        (dt.date(2020, 12, 18), "USD", "CHF", Decimal("0.88")),
+    ]
+
+    visible_on_dec_19 = select_visible_price_entries(
+        price_entries,
+        dt.date(2022, 12, 19),
+    )
+    assert [
+        (
+            entry.date,
+            entry.currency,
+            entry.amount.currency,
+            entry.amount.number,
+        )
+        for entry in visible_on_dec_19
+        if (entry.currency, entry.amount.currency) == usd_chf
+    ] == [
+        (dt.date(2020, 12, 18), "USD", "CHF", Decimal("0.88")),
+        (dt.date(2022, 12, 19), "USD", "CHF", Decimal("0.9288")),
+    ]

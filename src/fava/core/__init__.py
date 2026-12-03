@@ -24,6 +24,7 @@ from fava.beans.funcs import hash_entry
 from fava.beans.helpers import slice_entry_dates
 from fava.beans.load import load_uncached
 from fava.beans.prices import FavaPriceMap
+from fava.beans.prices import select_visible_price_entries
 from fava.beans.str import position_to_string
 from fava.core.accounts import AccountDict
 from fava.core.attributes import AttributesModule
@@ -178,8 +179,31 @@ class FilteredLedger:
 
     @cached_property
     def entries_with_all_prices(self) -> Sequence[Directive]:
-        """The filtered entries, with all prices added back in for queries."""
-        entries = [*self.entries, *self.ledger.all_entries_by_type.Price]
+        """Entries for queries, with the appropriate price visibility.
+
+        Without a time filter, all price entries are added back so that
+        queries keep their historical behaviour. With a time filter, only
+        prices visible at the inclusive end of the selected range are passed
+        to BQL. This prevents a historical report from being revalued with
+        prices published after its query date. Same-day duplicates are reduced
+        with the same rule as ``FavaPriceMap``.
+        """
+        if self.date_range is None:
+            entries = [
+                *self.entries,
+                *self.ledger.all_entries_by_type.Price,
+            ]
+        else:
+            price_entries = select_visible_price_entries(
+                self.ledger.all_entries_by_type.Price,
+                self.date_range.end_inclusive,
+            )
+            # Price entries from the clamped filter view are replaced by the
+            # canonical as-of selection above.
+            entries = [
+                entry for entry in self.entries if not isinstance(entry, Price)
+            ]
+            entries.extend(price_entries)
         entries.sort(key=_incomplete_sortkey)
         return entries
 

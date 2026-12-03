@@ -918,6 +918,29 @@ def test_api_query_result_error(test_client: FlaskClient) -> None:
     assert "Query parse error: syntax error" in msg
 
 
+def test_historical_query_and_export_use_as_of_price(
+    test_client: FlaskClient,
+) -> None:
+    """Query API and CSV export share the time filter's visible price."""
+    query_string = 'SELECT getprice("VEA", "USD") AS price'
+    params = {"query_string": query_string, "time": "2014-01"}
+
+    response = test_client.get("/long-example/api/query", query_string=params)
+    data = assert_api_success(response)
+    assert data["t"] == "table"
+    assert data["rows"] == [["71.76"]]
+
+    export = test_client.get(
+        "/long-example/download-query/query_result.csv",
+        query_string=params,
+    )
+    assert export.status_code == HTTPStatus.OK.value
+    csv_text = export.get_data(as_text=True)
+    assert "71.76" in csv_text
+    # The May 2016 quote must not rewrite the January 2014 report.
+    assert "84.91" not in csv_text
+
+
 def test_api_help(test_client: FlaskClient) -> None:
     response = test_client.get(
         "/long-example/api/help",
