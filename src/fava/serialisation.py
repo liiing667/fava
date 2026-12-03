@@ -257,7 +257,15 @@ def _deserialise_meta(
     o: Mapping[str, str | bool | int | _Amount],
 ) -> Mapping[str, str | bool | int | Decimal | protocols.Amount]:
     """Deserialise a metadata mapping, restoring Decimal and Amount values."""
-    return {key: _deserialise_meta_value(value) for key, value in o.items()}
+    # Beancount uses keys starting with an underscore (e.g.
+    # `__automatic__` on postings whose amount it calculated) for its own
+    # internal metadata. These are not part of the source file and must not
+    # be written back when an entry is saved.
+    return {
+        key: _deserialise_meta_value(value)
+        for key, value in o.items()
+        if not key.startswith("_")
+    }
 
 
 def _deserialise_posting(posting: Posting) -> abc.Posting:

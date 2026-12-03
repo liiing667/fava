@@ -116,6 +116,36 @@ def test_serialise_txn_missing_tolerances(get_ledger: GetFavaLedger) -> None:
     assert json_txn["meta"]["__tolerances__"] == {"USD": "0.005"}
 
 
+def test_serialise_txn_automatic_posting(get_ledger: GetFavaLedger) -> None:
+    """Automatic postings carry the calculated amount and the marker."""
+    # The example ledger contains transactions with a posting without an
+    # amount, which Beancount fills in and marks with `__automatic__`.
+    ledger = get_ledger("example")
+    txn = next(
+        txn
+        for txn in ledger.all_entries_by_type.Transaction
+        if any(
+            posting.meta is not None
+            and posting.meta.get("__automatic__") is True
+            for posting in txn.postings
+        )
+    )
+
+    json_txn = loads(dumps(serialise(txn)))
+    assert isinstance(json_txn, dict)
+    postings = cast("list[dict[str, object]]", json_txn["postings"])
+    automatic_posting = next(
+        posting
+        for posting in postings
+        if cast("dict[str, object]", posting["meta"]).get(
+            "__automatic__",
+        )
+        is True
+    )
+    # The evaluated amount is sent for display in the editor.
+    assert automatic_posting["amount"]
+
+
 def test_meta_decimal_and_amount_roundtrip() -> None:
     """Decimal, Amount, and int metadata values roundtrip through JSON."""
     number = Decimal("0.1234567891011121314151617")
@@ -305,6 +335,65 @@ def test_deserialise_posting_invalid_amount() -> None:
         _deserialise_posting(
             _posting({"account": "Assets", "amount": "10 ////"})
         )
+
+
+def test_deserialise_posting_strips_internal_meta() -> None:
+    """Beancount's internal metadata keys are not written back to the file."""
+    posting = _deserialise_posting(
+        _posting(
+            {
+                "account": "Assets",
+                "amount": "10 EUR",
+                "meta": {
+                    "__automatic__": True,
+                    "lineno": 1,
+                    "user-key": "value",
+                },
+            },
+        ),
+    )
+    assert posting.meta == {"lineno": 1, "user-key": "value"}
+
+
+def test_deserialise_duplicated_transaction_with_calculated_amount() -> None:
+    """A duplicated posting keeps its calculation relationship.
+
+    The frontend sends an empty amount (and no `__automatic__` marker) for
+    postings whose amount Beancount had calculated, so the amount is
+    calculated again instead of copying the evaluated value.
+    """
+    json_txn = {
+        "t": "Transaction",
+        "date": "2017-12-12",
+        "entry_hash": "",
+        "flag": "*",
+        "payee": "Test3",
+        "narration": "",
+        "tags": [],
+        "links": [],
+        "meta": {"__source__": "import.csv", "lineno": 2},
+        "postings": [
+            {"account": "Expenses:Food", "amount": "10 EUR"},
+            # The duplicated, previously automatic posting.
+            {"account": "Assets:Cash", "amount": ""},
+        ],
+    }
+    txn = deserialise(_entry(json_txn))
+    assert isinstance(txn, abc.Transaction)
+    # Entry-level internal metadata is stripped as well.
+    assert "__source__" not in txn.meta
+    assert txn.meta["lineno"] == 2
+    assert txn.postings[0].units == create.amount("10 EUR")
+    # The empty amount round-trips as a posting without units so Beancount
+    # fills it in again when the ledger is loaded.
+    assert txn.postings[1].units is MISSING
+    rendered = to_string(txn)
+    lines = rendered.splitlines()
+    assert lines[0] == '2017-12-12 * "Test3" ""'
+    assert lines[1].startswith("  Expenses:Food")
+    assert lines[1].rstrip().endswith("10 EUR")
+    assert lines[2].strip() == "Assets:Cash"
+    assert "__automatic__" not in rendered
 
 
 def test_deserialise_posting_and_format(snapshot: SnapshotFunc) -> None:

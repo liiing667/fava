@@ -7,6 +7,14 @@ Unreleased
 A Danish translation was added. Aligning amounts in the editor now uses the
 parse tree, which handles arithmetic expressions correctly.
 
+Duplicating a transaction no longer copies the evaluated amount of postings
+whose amount is calculated by Beancount. The duplicated postings keep their
+calculation relationship (an empty amount) instead, so the amount is
+recalculated after saving and reloading. Beancount's internal metadata (such
+as the `__automatic__` marker) is no longer written back to the ledger when
+saving entries, and a failed save keeps the duplicate form open instead of
+discarding it.
+
 v1.31 (2026-11-10)
 ------------------
 

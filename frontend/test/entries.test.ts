@@ -346,3 +346,125 @@ test("transaction: roundtrip narration containing internal tags and links", () =
   deepEqual(parsed.tags, original.tags);
   deepEqual(parsed.links, original.links);
 });
+
+test("posting: detect and drop amounts calculated by Beancount", () => {
+  const fixed = new Posting(new EntryMetadata(), "Assets:Cash", "10 EUR");
+  equal(fixed.is_automatic(), false);
+  equal(fixed.without_automatic_amount(), fixed);
+
+  const automatic = new Posting(
+    new EntryMetadata({
+      __automatic__: true,
+      filename: "ledger.beancount",
+      lineno: 5,
+    }),
+    "Assets:Cash",
+    "-10 EUR",
+  );
+  ok(automatic.is_automatic());
+
+  const without_amount = automatic.without_automatic_amount();
+  equal(without_amount.account, "Assets:Cash");
+  equal(without_amount.amount, "");
+  equal(without_amount.meta.get("__automatic__"), undefined);
+  // Other metadata is kept.
+  equal(without_amount.meta.filename, "ledger.beancount");
+  // The original posting is not mutated.
+  equal(automatic.amount, "-10 EUR");
+  ok(automatic.is_automatic());
+});
+
+test("transaction: duplicate keeps calculation relationships", () => {
+  const original = new Transaction(
+    new EntryMetadata(),
+    "2022-12-12",
+    "ENTRY_HASH",
+    "*",
+    "Store",
+    "Bought food",
+    ["tag"],
+    ["link"],
+    [
+      new Posting(new EntryMetadata(), "Expenses:Food", "10 EUR"),
+      new Posting(
+        new EntryMetadata({ __automatic__: true, lineno: 4 }),
+        "Assets:Cash",
+        "-10 EUR",
+      ),
+    ],
+  );
+
+  const duplicate = original.duplicate();
+  // A new entry must not carry the source entry's hash.
+  equal(duplicate.entry_hash, "");
+  equal(original.entry_hash, "ENTRY_HASH");
+  // Fixed amounts are copied unchanged.
+  equal(duplicate.postings[0]?.account, "Expenses:Food");
+  equal(duplicate.postings[0]?.amount, "10 EUR");
+  equal(duplicate.postings[0]?.is_automatic(), false);
+  // Calculated amounts are dropped, keeping the calculation relationship.
+  equal(duplicate.postings[1]?.account, "Assets:Cash");
+  equal(duplicate.postings[1]?.amount, "");
+  equal(duplicate.postings[1]?.meta.get("__automatic__"), undefined);
+  deepEqual(duplicate.tags, ["tag"]);
+  deepEqual(duplicate.links, ["link"]);
+  equal(duplicate.payee, "Store");
+  equal(duplicate.narration, "Bought food");
+
+  // The serialised duplicate contains an empty amount, not the evaluated one.
+  const json = JSON.parse(JSON.stringify(duplicate)) as {
+    postings: { account: string; amount: string }[];
+  };
+  deepEqual(json.postings, [
+    { account: "Expenses:Food", amount: "10 EUR", meta: {} },
+    { account: "Assets:Cash", amount: "", meta: { lineno: 4 } },
+  ]);
+});
+
+test("transaction: duplicating twice keeps the same semantics", () => {
+  const original = new Transaction(
+    new EntryMetadata(),
+    "2022-12-12",
+    "ENTRY_HASH",
+    "*",
+    "",
+    "",
+    [],
+    [],
+    [
+      new Posting(new EntryMetadata(), "Expenses:Food", "10 EUR"),
+      new Posting(
+        new EntryMetadata({ __automatic__: true }),
+        "Assets:Cash",
+        "-10 EUR",
+      ),
+    ],
+  );
+
+  const first = original.duplicate();
+  const second = first.duplicate();
+  equal(second.postings[1]?.amount, "");
+  equal(second.postings[1]?.meta.get("__automatic__"), undefined);
+  equal(second.postings[0]?.amount, "10 EUR");
+});
+
+test("transaction: fixed amount transactions duplicate unchanged", () => {
+  const original = new Transaction(
+    new EntryMetadata(),
+    "2022-12-12",
+    "ENTRY_HASH",
+    "*",
+    "",
+    "",
+    [],
+    [],
+    [
+      new Posting(new EntryMetadata(), "Expenses:Food", "10 EUR"),
+      new Posting(new EntryMetadata(), "Assets:Cash", "-10 EUR"),
+    ],
+  );
+
+  const duplicate = original.duplicate();
+  equal(duplicate.postings[0]?.amount, "10 EUR");
+  equal(duplicate.postings[1]?.amount, "-10 EUR");
+});

@@ -18,6 +18,12 @@ import { Position } from "./position.ts";
 
 export { Amount, Cost, EntryMetadata, Position };
 
+/**
+ * Metadata key that Beancount adds to postings whose amount it calculated
+ * automatically (postings without an explicit amount).
+ */
+const AUTOMATIC_META_KEY = "__automatic__";
+
 /** A posting. */
 export class Posting {
   readonly meta: EntryMetadata;
@@ -37,6 +43,34 @@ export class Posting {
 
   is_empty(): boolean {
     return !this.account && !this.amount && this.meta.is_empty();
+  }
+
+  /**
+   * Whether the amount of this posting was calculated by Beancount.
+   *
+   * Beancount fills in the amount of a posting without one and marks the
+   * posting with the `__automatic__` metadata key.
+   */
+  is_automatic(): boolean {
+    return this.meta.get(AUTOMATIC_META_KEY) === true;
+  }
+
+  /**
+   * Drop a calculated amount so that Beancount calculates it again.
+   *
+   * The calculated amount (and the `__automatic__` marker that Beancount
+   * added for it) are removed so the posting keeps the calculation
+   * relationship instead of the already evaluated amount.
+   */
+  without_automatic_amount(): Posting {
+    if (!this.is_automatic()) {
+      return this;
+    }
+    return new Posting(
+      this.meta.delete(AUTOMATIC_META_KEY),
+      this.account,
+      "",
+    );
   }
 
   /** Set a property and return an updated copy. */
@@ -557,6 +591,34 @@ export class Transaction extends EntryBase<"Transaction"> {
       tags.reverse(),
       links.reverse(),
       this.postings,
+    );
+  }
+
+  /**
+   * Create a copy of the transaction that can be saved as a new entry.
+   *
+   * Postings whose amount was calculated by Beancount keep their
+   * calculation relationship: their evaluated amount and the
+   * `__automatic__` marker are dropped so Beancount calculates the amount
+   * again when the new entry is loaded. Postings with a fixed amount are
+   * copied unchanged. The entry hash (which identifies the source entry)
+   * is reset as well.
+   */
+  duplicate(): Transaction {
+    return new Transaction(
+      this.meta,
+      this.date,
+      "",
+      this.flag,
+      this.payee,
+      this.narration,
+      this.tags,
+      this.links,
+      this.postings.map((posting) =>
+        posting.is_automatic()
+          ? posting.without_automatic_amount()
+          : posting,
+      ),
     );
   }
 

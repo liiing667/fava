@@ -865,6 +865,111 @@ def test_api_add_entries(
         )
 
 
+def test_api_add_duplicated_transaction_with_calculated_amount(
+    app: Flask,
+    test_client: FlaskClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Duplicated automatic postings are stored without an evaluated amount."""
+    with app.test_request_context("/long-example/"):
+        app.preprocess_request()
+        test_file = tmp_path / "test_file"
+        test_file.touch()
+        monkeypatch.setattr(g.ledger, "beancount_file_path", str(test_file))
+
+        # As sent by the frontend after duplicating a transaction whose last
+        # posting had its amount calculated by Beancount.
+        entries = [
+            {
+                "t": "Transaction",
+                "date": "2017-12-12",
+                "entry_hash": "",
+                "flag": "*",
+                "payee": "Test3",
+                "tags": [],
+                "links": [],
+                "narration": "",
+                "meta": {},
+                "postings": [
+                    {
+                        "account": "Expenses:Food",
+                        "amount": "10 EUR",
+                        "meta": {},
+                    },
+                    {
+                        "account": "Assets:Cash",
+                        "amount": "",
+                        "meta": {"lineno": 4},
+                    },
+                ],
+            },
+        ]
+
+        response = test_client.put(
+            "/long-example/api/add_entries",
+            json={"entries": entries},
+        )
+        assert_api_success(response, "Stored 1 entries.")
+
+        lines = test_file.read_text("utf-8").splitlines()
+        assert lines[0] == ""
+        assert lines[1] == '2017-12-12 * "Test3" ""'
+        # The fixed amount is kept, aligned at the currency column.
+        food_line = lines[2]
+        assert food_line.startswith("  Expenses:Food")
+        assert food_line.rstrip().endswith("10 EUR")
+        # The calculated posting is stored without an amount so Beancount
+        # calculates it again and no internal marker is written.
+        assert lines[3] == "  Assets:Cash"
+        assert "__automatic__" not in test_file.read_text("utf-8")
+
+
+def test_api_add_entries_failure_leaves_file_unchanged(
+    app: Flask,
+    test_client: FlaskClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An invalid entry is rejected before anything is written."""
+    with app.test_request_context("/long-example/"):
+        app.preprocess_request()
+        test_file = tmp_path / "test_file"
+        test_file.write_text("; existing contents\n", "utf-8")
+        monkeypatch.setattr(g.ledger, "beancount_file_path", str(test_file))
+
+        entries = [
+            {
+                "t": "Transaction",
+                "date": "2017-12-12",
+                "flag": "*",
+                "payee": "Test3",
+                "tags": [],
+                "links": [],
+                "narration": "",
+                "meta": {},
+                "postings": [
+                    {"account": "Assets", "amount": "10 ////"},
+                ],
+            },
+        ]
+
+        response = test_client.put(
+            "/long-example/api/add_entries",
+            json={"entries": entries},
+        )
+        # The invalid amount fails deserialisation (a FavaAPIError) before
+        # any entry is inserted.
+        assert_api_error(
+            response,
+            "Invalid amount: 10 ////",
+            status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            title="InvalidAmountError",
+        )
+        # No half-written entry remains in the file.
+        assert test_file.read_text("utf-8") == "; existing contents\n"
+
+
 @pytest.mark.parametrize(
     ("query_string", "name"),
     [

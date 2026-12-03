@@ -14,6 +14,7 @@
     type EditableEntry,
     type Entry,
     is_editable,
+    Transaction,
   } from "../entries/index.ts";
   import EntrySvelte from "../entry-forms/Entry.svelte";
   import { today_as_string } from "../format.ts";
@@ -75,17 +76,20 @@
 
   async function save_duplicated_entry(event: SubmitEvent) {
     event.preventDefault();
-    try {
-      if (duplicated_entry != null) {
-        await save_entries([duplicated_entry]);
-        router.close_overlay();
-        router.reload();
-      } else {
-        router.close_overlay();
-      }
-    } finally {
-      duplicated_entry = undefined;
+    if (duplicated_entry == null) {
+      router.close_overlay();
+      return;
     }
+    try {
+      await save_entries([duplicated_entry]);
+    } catch {
+      // Keep the form and its contents so the entry can be fixed and saved
+      // again; save_entries already notified about the error.
+      return;
+    }
+    duplicated_entry = undefined;
+    router.close_overlay();
+    router.reload();
   }
 
   async function delete_slice() {
@@ -134,7 +138,9 @@
         class="muted"
         onclick={() => {
           if (duplicated_entry == null) {
-            duplicated_entry = entry.set("date", today_as_string());
+            const duplicate =
+              entry instanceof Transaction ? entry.duplicate() : entry;
+            duplicated_entry = duplicate.set("date", today_as_string());
           } else {
             duplicated_entry = undefined;
           }
