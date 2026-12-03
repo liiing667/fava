@@ -4,6 +4,12 @@ Changelog
 Unreleased
 ----------
 
+Queries and query exports now respect the time filter: the entries that a
+query runs on only contain the prices that were visible at the end of the
+filtered date range, so a historical report is no longer revalued with
+prices published after its period. Pages without a time filter are
+unchanged.
+
 A Danish translation was added. Aligning amounts in the editor now uses the
 parse tree, which handles arithmetic expressions correctly.
 

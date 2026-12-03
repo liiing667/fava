@@ -918,6 +918,43 @@ def test_api_query_result_error(test_client: FlaskClient) -> None:
     assert "Query parse error: syntax error" in msg
 
 
+def test_api_query_and_export_respect_time_filter(
+    test_client: FlaskClient,
+) -> None:
+    """Query API and CSV export share the time filter's visible prices."""
+    query_string = 'SELECT getprice("VEA", "USD") AS price'
+    params = {"query_string": query_string, "time": "2014-01"}
+
+    # Without a filter, the latest price (from 2016) is used.
+    response = test_client.get(
+        "/long-example/api/query",
+        query_string={"query_string": query_string},
+    )
+    data = assert_api_success(response)
+    assert data["t"] == "table"
+    assert "84.91" in str(data["rows"])
+
+    # With a time filter, the query must not bypass it and use prices
+    # published after the filtered range.
+    response = test_client.get(
+        "/long-example/api/query", query_string=params
+    )
+    data = assert_api_success(response)
+    assert data["t"] == "table"
+    assert "71.76" in str(data["rows"])
+    assert "84.91" not in str(data["rows"])
+
+    # The CSV export sees the same filtered view.
+    export = test_client.get(
+        "/long-example/download-query/query_result.csv",
+        query_string=params,
+    )
+    assert export.status_code == HTTPStatus.OK.value
+    csv_text = export.get_data(as_text=True)
+    assert "71.76" in csv_text
+    assert "84.91" not in csv_text
+
+
 def test_api_help(test_client: FlaskClient) -> None:
     response = test_client.get(
         "/long-example/api/help",

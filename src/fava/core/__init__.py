@@ -178,8 +178,32 @@ class FilteredLedger:
 
     @cached_property
     def entries_with_all_prices(self) -> Sequence[Directive]:
-        """The filtered entries, with all prices added back in for queries."""
-        entries = [*self.entries, *self.ledger.all_entries_by_type.Price]
+        """The filtered entries, with prices added back in for queries.
+
+        Without a time filter, all price entries are added back in so that
+        queries can convert at any date - pages without a filter keep their
+        original results. With a time filter, only the prices that were
+        visible at the (inclusive) end of the filtered date range are added,
+        so that this second view of the ledger cannot bypass the filter and
+        use entries that it excludes - in particular, no prices published
+        after the filtered range are used for its reports, queries and
+        exports.
+        """
+        date_range = self.date_range
+        if date_range is None:
+            entries = [*self.entries, *self.ledger.all_entries_by_type.Price]
+        else:
+            end_inclusive = date_range.end_inclusive
+            entries = [
+                entry
+                for entry in self.entries
+                if not isinstance(entry, Price)
+            ]
+            entries.extend(
+                price
+                for price in self.ledger.all_entries_by_type.Price
+                if price.date <= end_inclusive
+            )
         entries.sort(key=_incomplete_sortkey)
         return entries
 
