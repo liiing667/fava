@@ -154,6 +154,19 @@ const account_budget = object({
 });
 export type AccountBudget = ValidationT<typeof account_budget>;
 
+const budget_entry = object({
+  account: string,
+  date_start: date,
+  period: interval_validator,
+  number: decimal,
+  currency: string,
+});
+
+export const budget_report_validator = object({
+  budgets: array(budget_entry),
+});
+export type BudgetReport = ValidationT<typeof budget_report_validator>;
+
 /** One of the Beancount source files. */
 export interface SourceFile {
   readonly file_path: string;

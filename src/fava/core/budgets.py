@@ -61,6 +61,52 @@ class BudgetModule(FavaModule):
             self.ledger.fava_options.fiscal_year_end,
         )
 
+    def entries(
+        self,
+        date_from: dt.date | None = None,
+        date_to: dt.date | None = None,
+        account: str | None = None,
+    ) -> Sequence[Budget]:
+        """Return all budget entries, optionally limited to a date range.
+
+        A budget entry is included if it is active at any point in the
+        given date range, i.e. its start date is before ``date_to`` and no
+        later budget for the same account and currency has started before
+        ``date_from``.
+
+        Args:
+            date_from: Optional inclusive begin date of the range.
+            date_to: Optional exclusive end date of the range.
+            account: Optional account (or parent account) to filter by.
+
+        Returns:
+            A list of all matching :class:`Budget` entries, sorted by
+            account and start date.
+        """
+        is_child_account = (
+            account_tester(account, with_children=True) if account else None
+        )
+        budgets: list[Budget] = []
+        for account_budgets in sorted(self._budget_entries.values()):
+            for budget in account_budgets:
+                if is_child_account and not is_child_account(budget.account):
+                    continue
+                if date_to is not None and budget.date_start >= date_to:
+                    continue
+                if date_from is not None:
+                    # The budget has been superseded before the range starts
+                    # if a later budget of the same account and currency
+                    # starts before the range begins.
+                    if any(
+                        other.currency == budget.currency
+                        and other.date_start < date_from
+                        and other.date_start > budget.date_start
+                        for other in account_budgets
+                    ):
+                        continue
+                budgets.append(budget)
+        return budgets
+
     def calculate(
         self,
         account: str,

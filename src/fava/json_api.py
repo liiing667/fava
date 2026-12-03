@@ -61,6 +61,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from flask.wrappers import Response
     from werkzeug.datastructures import FileStorage
 
+    from fava.core.budgets import Budget
     from fava.core.file import SourceSlice
     from fava.core.ingest import FileImporters
     from fava.core.inventory import SimpleCounterInventory
@@ -766,6 +767,48 @@ class AccountBudget(Struct, frozen=True):
 
     budget: Mapping[str, Decimal]
     budget_children: Mapping[str, Decimal]
+
+
+class BudgetEntry(Struct, frozen=True):
+    """A single budget directive."""
+
+    account: str
+    date_start: date
+    period: IntervalKey
+    number: Decimal
+    currency: str
+
+
+class BudgetReport(Struct, frozen=True):
+    """Data for the budgets report."""
+
+    budgets: Sequence[BudgetEntry]
+
+
+def _serialise_budget(budget: Budget) -> BudgetEntry:
+    """Serialise a single budget entry."""
+    return BudgetEntry(
+        budget.account,
+        budget.date_start,
+        budget.period.key,
+        budget.number,
+        budget.currency,
+    )
+
+
+@api_endpoint
+def get_budgets() -> BudgetReport:
+    """Get all budget entries (limited to the active time filter)."""
+    g.ledger.changed()
+    date_range = g.filtered.date_range
+    account = request.args.get("account", "") or None
+    budgets = g.ledger.budgets.entries(
+        date_range.begin if date_range else None,
+        date_range.end if date_range else None,
+        account,
+    )
+    serialised = [_serialise_budget(budget) for budget in budgets]
+    return BudgetReport(serialised)
 
 
 class AccountReportJournal(Struct, frozen=True):

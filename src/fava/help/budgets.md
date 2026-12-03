@@ -28,3 +28,7 @@ The Income Statement report is a good starting point for getting access to the
 full budget information in Fava. The `Changes` charts visualize the data. The
 `Changes (monthly)` and `Balances (monthly)` reports show, respectively, the
 monthly and cumulative (over the selected period) budgets.
+
+The dedicated `Budgets` report lists all budget directives with their account,
+currency, period and amount. It can be limited to a time or account filter and
+shows an explicit empty state if no budgets are declared.

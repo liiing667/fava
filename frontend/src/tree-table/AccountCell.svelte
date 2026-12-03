@@ -6,6 +6,7 @@
   import type { AccountTreeNode } from "../charts/hierarchy.ts";
   import { url_for_account } from "../helpers.ts";
   import { leaf } from "../lib/account.ts";
+  import BudgetBadge from "../reports/budgets/BudgetBadge.svelte";
   import AccountIndicator from "../sidebar/AccountIndicator.svelte";
   import { toggle_account, toggled_accounts } from "../stores/accounts.ts";
 
@@ -35,6 +36,7 @@
   <a href={$url_for_account(account)} class="account">
     {leaf(account)}
   </a>
+  <BudgetBadge {account} />
   <AccountIndicator {account} small />
 </span>
 

@@ -62,6 +62,9 @@ def test_client_side_reports(test_client: FlaskClient) -> None:
     response = test_client.get("/long-example/documents/")
     documents_html = assert_success(response)
 
+    response = test_client.get("/long-example/budgets/")
+    assert documents_html == assert_success(response)
+
     response = test_client.get("/long-example/account/Assets/")
     assert documents_html == assert_success(response)
 

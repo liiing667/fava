@@ -989,6 +989,92 @@ def test_api_account_report_empty(
     }
 
 
+def test_api_budgets(test_client: FlaskClient) -> None:
+    """The budgets endpoint returns the declared budget entries."""
+    response = test_client.get("/example/api/budgets")
+    data = assert_api_success(response)
+    assert isinstance(data, dict)
+    budgets = data["budgets"]
+    assert isinstance(budgets, list) and budgets
+    entry = budgets[0]
+    assert entry["account"] == "Expenses:Books"
+    assert entry["currency"] == "EUR"
+    assert entry["date_start"] == "2012-11-20"
+    assert entry["number"] == "20.00"
+    assert entry["period"] == "week"
+    books = [b for b in budgets if b["account"] == "Expenses:Books"]
+    assert len(books) == 1
+    assert books[0]["currency"] == "EUR"
+
+
+def test_api_budgets_empty(test_client: FlaskClient) -> None:
+    """A ledger without budgets gets an explicit empty list."""
+    response = test_client.get(
+        "/long-example/api/budgets",
+        query_string={"time": "3000"},
+    )
+    data = assert_api_success(response)
+    assert data["budgets"] == []
+
+
+def test_api_budgets_time_filter(test_client: FlaskClient) -> None:
+    """The time filter limits the active budget entries."""
+    response = test_client.get(
+        "/example/api/budgets",
+        query_string={"time": "2010"},
+    )
+    data = assert_api_success(response)
+    assert data["budgets"] == []
+
+    # Without a filter the whole budget (starting in 2012) is returned,
+    # so switching the period changes the returned set consistently.
+    unfiltered = assert_api_success(test_client.get("/example/api/budgets"))
+    assert len(unfiltered["budgets"]) == 1
+    filtered_2013 = assert_api_success(
+        test_client.get(
+            "/example/api/budgets",
+            query_string={"time": "2013"},
+        ),
+    )
+    assert len(filtered_2013["budgets"]) == 1
+    assert filtered_2013["budgets"] == unfiltered["budgets"]
+
+
+def test_api_budgets_isolated_per_ledger(test_client: FlaskClient) -> None:
+    """Each ledger only exposes its own budgets."""
+    example = assert_api_success(
+        test_client.get("/example/api/budgets"),
+    )
+    long_example = assert_api_success(
+        test_client.get("/long-example/api/budgets"),
+    )
+    assert len(example["budgets"]) == 1
+    assert long_example["budgets"] == []
+    # The budget of the example ledger must not leak into the other ledger.
+    assert all(
+        entry["account"] != "Expenses:Books"
+        for entry in long_example["budgets"]
+    )
+
+
+def test_api_budgets_account_filter(test_client: FlaskClient) -> None:
+    """The account filter limits the budget entries by account."""
+    response = test_client.get(
+        "/example/api/budgets",
+        query_string={"account": "Assets"},
+    )
+    data = assert_api_success(response)
+    assert data["budgets"] == []
+
+    response = test_client.get(
+        "/example/api/budgets",
+        query_string={"account": "Expenses"},
+    )
+    data = assert_api_success(response)
+    assert len(data["budgets"]) == 1
+    assert data["budgets"][0]["account"] == "Expenses:Books"
+
+
 def test_api_filter_error(
     test_client: FlaskClient,
 ) -> None:

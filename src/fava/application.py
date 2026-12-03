@@ -71,6 +71,7 @@ if TYPE_CHECKING:  # pragma: no cover
 setup_logging()
 
 CLIENT_SIDE_REPORTS = [
+    "budgets",
     "balance_sheet",
     "commodities",
     "documents",

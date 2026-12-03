@@ -6,14 +6,91 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from fava.core.budgets import Budget
+from fava.core.budgets import BudgetModule
 from fava.core.budgets import calculate_budget
 from fava.core.budgets import calculate_budget_children
 from fava.core.budgets import parse_budgets
 from fava.util.date import END_OF_YEAR
+from fava.util.date import Month
 
 if TYPE_CHECKING:  # pragma: no cover
     from fava.beans.abc import Custom
     from fava.core.budgets import BudgetDict
+
+
+def test_budget_entries_all(budgets_doc: BudgetDict) -> None:
+    """All budgets are returned, sorted by account and start date."""
+    module = BudgetModule.__new__(BudgetModule)
+    module._budget_entries = budgets_doc
+    entries = BudgetModule.entries(module)
+    assert [(b.account, b.date_start, b.currency) for b in entries] == sorted(
+        [
+            (b.account, b.date_start, b.currency)
+            for account_budgets in budgets_doc.values()
+            for b in account_budgets
+        ],
+    )
+
+
+def test_budget_entries_date_range(budgets_doc: BudgetDict) -> None:
+    """Budgets not active in the range are filtered out."""
+    module = BudgetModule.__new__(BudgetModule)
+    module._budget_entries = budgets_doc
+
+    # The daily Books budget starts in 2016, so nothing is active in 2010.
+    entries = BudgetModule.entries(
+        module,
+        date(2010, 1, 1),
+        date(2010, 2, 1),
+    )
+    assert entries == []
+
+    entries = BudgetModule.entries(
+        module,
+        date(2017, 1, 1),
+        date(2017, 1, 2),
+    )
+    accounts = {b.account for b in entries}
+    assert "Expenses:Books" in accounts
+
+
+def test_budget_entries_account_filter(budgets_doc: BudgetDict) -> None:
+    """The entries can be filtered by (parent) account."""
+    module = BudgetModule.__new__(BudgetModule)
+    module._budget_entries = budgets_doc
+
+    assert BudgetModule.entries(module, account="Expenses:Books")
+    assert BudgetModule.entries(module, account="Expenses")
+    assert not BudgetModule.entries(module, account="Assets")
+
+
+def test_budget_entries_superseded() -> None:
+    """A budget superseded before the range is not included."""
+    old = Budget(
+        "Expenses:Books", date(2016, 1, 1), Month, Decimal("10"), "EUR"
+    )
+    new = Budget(
+        "Expenses:Books", date(2016, 6, 1), Month, Decimal("20"), "EUR"
+    )
+    module = BudgetModule.__new__(BudgetModule)
+    module._budget_entries = {"Expenses:Books": [old, new]}
+
+    # Before the replacement both budgets are considered (start-based).
+    entries = BudgetModule.entries(
+        module,
+        date(2016, 3, 1),
+        date(2016, 3, 2),
+    )
+    assert old in entries and new not in entries
+
+    # After the replacement the old budget is filtered out.
+    entries = BudgetModule.entries(
+        module,
+        date(2016, 7, 1),
+        date(2016, 7, 2),
+    )
+    assert old not in entries and new in entries
 
 
 def test_budgets(load_doc_custom_entries: list[Custom]) -> None:
@@ -45,6 +122,30 @@ def test_budgets(load_doc_custom_entries: list[Custom]) -> None:
 
     assert budgets_["CNY"] == Decimal(100)
     assert budgets_["EUR"] == Decimal(10)
+
+
+def test_budgets_invalid_entry_is_isolated(
+    load_doc_custom_entries: list[Custom],
+) -> None:
+    """An invalid budget entry produces an error but keeps the valid ones."""
+    budgets, errors = parse_budgets(load_doc_custom_entries, END_OF_YEAR)
+
+    # The invalid entries are reported as errors ...
+    assert errors
+    # ... while the valid budget is still available for the reports.
+    valid = calculate_budget(
+        budgets,
+        "Expenses:Groceries",
+        date(2016, 6, 1),
+        date(2016, 6, 8),
+    )
+    assert valid["CNY"] == Decimal(100)
+
+    module = BudgetModule.__new__(BudgetModule)
+    module._budget_entries = budgets
+    entries = BudgetModule.entries(module)
+    assert entries
+    assert all(b.account == "Expenses:Groceries" for b in entries)
 
 
 def test_budgets_daily(budgets_doc: BudgetDict) -> None:

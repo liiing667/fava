@@ -163,29 +163,45 @@ export class Route<T extends Record<string, any>> implements FrontendRoute {
     previous?: RenderedReport,
     before_render?: () => void,
   ): Promise<RenderedReport> {
-    const raw_props = await this.load(url, signal);
-    signal.throwIfAborted();
-    if (previous?.route !== this) {
-      previous?.destroy();
-    }
-    before_render?.();
-    if (previous?.route === this && this.instance != null) {
-      // Check if the component is unchanged and only update the data in this case.
-      this.instance.update_props(raw_props);
-    } else {
-      previous?.destroy();
-      const [props, update_props] = updateable_props(raw_props);
-      this.instance = {
-        component: mount(this.Component, { target, props }),
-        update_props,
-      };
-    }
-    return new RenderedReport(this, url, this.get_title(raw_props), () => {
-      if (this.instance) {
-        void unmount(this.instance.component);
+    try {
+      const raw_props = await this.load(url, signal);
+      signal.throwIfAborted();
+      if (previous?.route !== this) {
+        previous?.destroy();
       }
-      this.instance = undefined;
-    });
+      before_render?.();
+      if (previous?.route === this && this.instance != null) {
+        // Check if the component is unchanged and only update the data in this case.
+        this.instance.update_props(raw_props);
+      } else {
+        previous?.destroy();
+        const [props, update_props] = updateable_props(raw_props);
+        this.instance = {
+          component: mount(this.Component, { target, props }),
+          update_props,
+        };
+      }
+      return new RenderedReport(
+        this,
+        url,
+        this.get_title(raw_props),
+        () => {
+          if (this.instance) {
+            void unmount(this.instance.component);
+          }
+          this.instance = undefined;
+        },
+      );
+    } catch (error: unknown) {
+      // If this route is already rendered (e.g. on a periodic refresh or
+      // switching filters) keep the previous complete result instead of
+      // replacing the whole page with an error.
+      if (previous?.route === this && this.instance != null) {
+        signal.throwIfAborted();
+        return previous;
+      }
+      throw error;
+    }
   }
 }
 
